@@ -228,9 +228,35 @@ function linkPaths(nodes) {
      if(v<best){points=p;best=v;}
    }
    for(let j=1;j<points.length;j++)traffic.push([...points[j-1],...points[j],id]);
-   links.push({id,dst:dst.id,k,d:'M'+points.map(p=>p.join(' ')).join(' L')});
+   links.push({id,dst:dst.id,k,points,d:'M'+points.map(p=>p.join(' ')).join(' L')});
  });
- return links;
+ // Group by driver, so the insulating outlines of crossing signals never
+ // cut a gap at a fan-out. Identify real junctions by their incident rays.
+ const nets=new Map();
+ for(const l of links){
+   if(!nets.has(l.id))nets.set(l.id,[]);
+   nets.get(l.id).push(l);
+ }
+ return Array.from(nets,([id,branches])=>{
+   const dots=[];
+   if(branches.length>1){
+     const corners=new Map();
+     for(const l of branches)for(const p of l.points.slice(1,-1))corners.set(p.join(','),p);
+     for(const [x,y] of corners.values()){
+       const rays=new Set();
+       for(const {points} of branches)for(let i=1;i<points.length;i++){
+         const [a,b]=points[i-1],[c,d]=points[i];
+         if(x<Math.min(a,c)||x>Math.max(a,c)||y<Math.min(b,d)||y>Math.max(b,d))continue;
+         if(x>Math.min(a,c))rays.add('W');
+         if(x<Math.max(a,c))rays.add('E');
+         if(y>Math.min(b,d))rays.add('N');
+         if(y<Math.max(b,d))rays.add('S');
+       }
+       if(rays.size>=3)dots.push([x,y]);
+     }
+   }
+   return {id,branches,dots};
+ });
 }
 function symbol(type) {
  const and=type.endsWith('AND'),xor=type==='XOR'||type==='XNOR';
@@ -383,7 +409,7 @@ function mount(root,id,done=()=>{},onChange=()=>{}){
        <button data-act="run">連続動作</button>
       </div>
      </div>
-     <div class="ce-row ce-legend"><span><i></i> 0　<i></i> 1　<i></i> 不定 X　・　交差点では接続しません</span><span class="ce-save"></span></div>
+     <div class="ce-row ce-legend"><span><i></i> 0　<i></i> 1　<i></i> 不定 X　・　● は分岐。点のない交差は非接続</span><span class="ce-save"></span></div>
     </section>
     <div class="ce-analytics">
      <section class="ce-card">
@@ -427,11 +453,13 @@ function mount(root,id,done=()=>{},onChange=()=>{}){
    view.style.backgroundSize=(16*zoom)+'px '+(16*zoom)+'px';
    if(reroute)links=linkPaths(ns);
    const focusID=pending?.endsWith(',-1')?Number(pending.split(',')[0]):selected;
-   const wires=links.map(l=>`<g opacity="${focusID===null||l.id===focusID||l.dst===focusID?1:.32}" data-wire="${l.dst},${l.k}">
+   const wires=links.map(({id,branches,dots})=>`<g opacity="${focusID===null||id===focusID||branches.some(l=>l.dst===focusID)?1:.32}">
+     <path d="${branches.map(l=>l.d).join(' ')}" fill="none" stroke="#f7faff" stroke-width="6.5" stroke-linejoin="round" pointer-events="none"/>
+     ${branches.map(l=>`<g data-wire="${l.dst},${l.k}">
      <title>${esc(byID(l.id).name)} → ${esc(byID(l.dst).name)} ・ ${ports[byID(l.dst).t][l.k]}　${backup?'':'タップで解除'}</title>
-     <path d="${l.d}" fill="none" stroke="#f7faff" stroke-width="6.5" stroke-linejoin="round"/>
      <path d="${l.d}" fill="none" stroke="${color(values[l.id])}" stroke-width="${focusID===l.id?4:2.8}" stroke-linejoin="round"/>
-     <path d="${l.d}" fill="none" stroke="transparent" stroke-width="15"/></g>`).join('');
+     <path d="${l.d}" fill="none" stroke="transparent" stroke-width="15"/></g>`).join('')}
+     ${dots.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="4.2" fill="${color(values[id])}" pointer-events="none"/>`).join('')}</g>`).join('');
    svg.innerHTML=wires+ns.map(n=>drawNode(n,values,pending,selected,!!backup)).join('');
    $('[data-act=fit]').textContent=Math.round(zoom*100)+'%';
  }

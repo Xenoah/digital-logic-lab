@@ -6,7 +6,7 @@ PLCの接点とスキャンの知識から出発する、日本語のデジタ�
 
 ## 始める
 
-ZIPを展開し、フォルダ内の `index.html` を開きます。ビルド不要で、HTML、CSS、SVG、JavaScriptはすべて相対参照です。教材と演習はオフラインで動作します。一次資料やGitHubへのリンクは接続が必要です。GitHub Pagesでは公開するブランチのルートを配信します。
+ZIPを展開し、フォルダ内の `index.html` を開きます。ビルド不要で、HTML、CSS、SVG、JavaScriptはすべて相対参照です。教材と演習はオフラインで動作します。一次資料やGitHubへのリンクは接続が必要です。GitHub Pagesでは `gh-pages` のルートを配信します。更新時は `main` の検証後、同じコミットまで `gh-pages` を早送りします。
 
 * 「学習をはじめる」から節の操作例 → 確認問題 → 実習と進みます。合格した項目は進捗画面からも再挑戦できます。
 * 「回路エディタ」で出力と入力の端子を順に押すと配線できます。まずANDのBとゲート下側、ゲート出力とYを結びます。線の色と入力値を調べてから採点します。
@@ -47,6 +47,6 @@ iverilog -g2012 -s tb_gpu_raster -o raster_test hdl/gpu_raster.sv hdl/tb_gpu_ras
 iverilog -g2012 -DTEST_LINK -s tb_gpu_link -o link_test hdl/l8.sv hdl/gpu_raster.sv hdl/gpu_link.sv && vvp link_test
 ```
 
-講義とソースの対応は「資料室」と各節の参考資料に記載しています。初めに [MIT 6.004](https://computationstructures.org/lectures/lectures.pdf)、[TI SN74HC00](https://www.ti.com/lit/ds/symlink/sn74hc00.pdf)、[RV32I](https://docs.riscv.org/reference/isa/v20240411/unpriv/rv32.html)、[CUDA Programming Guide](https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/programming-model.html)、[IEEE 1800の公開窓口](https://www.accellera.org/downloads/ieee) を参照してください。
+Python の Playwright と Chromium を導入済みなら `python3 tests/browser.py` でPC幅・スマホ幅のオフライン試験を実行できます。必要なら環境変数 `CHROMIUM_PATH` に実行ファイル、`SCREENSHOTS` に画像を保存する既存フォルダを指定します。  講義とソースの対応は「資料室」と各節の参考資料に記載しています。初めに [MIT 6.004](https://computationstructures.org/lectures/lectures.pdf)、[TI SN74HC00](https://www.ti.com/lit/ds/symlink/sn74hc00.pdf)、[RV32I](https://docs.riscv.org/reference/isa/v20240411/unpriv/rv32.html)、[CUDA Programming Guide](https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/programming-model.html)、[IEEE 1800の公開窓口](https://www.accellera.org/downloads/ieee) を参照してください。
 
 SystemVerilogは機能シミュレーションの実例です。ボード固有のピン・クロック制約、合成、配置配線、タイミング収束、実機書き込みは別工程です。
