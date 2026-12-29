@@ -14,6 +14,21 @@ ZIPを展開し、フォルダ内の `index.html` を開きます。ビルド不
 * 「CPU実習」の連携課題で実行 → 停止後にGPUへ送信 → 「GPU実習」で描画して採点。見本の前景は202画素です。さらに番地と辺関数の自作式でも動かせます。
 * 進捗と一部の作業データはブラウザのlocalStorageに保存します。ファイルを直接開く場合はブラウザにより保存が制限されます。進捗の書き出し・取り込みの対象は合格記録です。回路やソースのバックアップは含みません。
 
+## 編集できる回路プロジェクト
+
+* [4ビット加算器](https://xenoah.github.io/digital-logic-lab/#circuit/adder) はゲートで作った全加算器を4段つないだ回路です。A と B を 0〜15 に設定し、Ci を 0 または 1 にすると、結果が Co と S3〜S0 に出ます。初期値は 7 + 5 = 12。A3 を押して 15 + 5 = 20 への変化を観察できます。
+* [24時間時計](https://xenoah.github.io/digital-logic-lab/#circuit/clock) は秒・分が MOD60、時が MOD24 です。RUN は秒の EN へ、下位の CO は次の桁の EN へ、CLK は3桁の C に共通接続します。CO は「許可中かつ最大値」の組合せ出力です。カウンタは状態を持つ機能部品で、DFFを一つずつ並べた内部回路までは表示しません。立ち上がり1回を1秒とするシミュレーションで、連続動作の Hz はブラウザでの目安です。
+* 「部品だけ配置」で配線を外して自分でつなぎ、「動作を検査」すると加算器は全512入力、時計は日付の境界を含む24条件を検査します。「作例に戻す」で完成図に戻ります。採点付き17課題とは別の自由制作です。
+* [自由制作](https://xenoah.github.io/digital-logic-lab/#circuit/free) でも同じ部品を使えます。MOD60 に「秒」「分」、MOD24 に「時」と名前を付けると時刻表示が現れます。
+
+### JSONの保存と読込
+
+各回路でプロジェクト名を入力し、**JSON保存** を押してください。**JSON読込** でファイルを選ぶと、名前・部品数・対象が表示されます。「読み込む」で反映し、直後なら「戻す」で前の回路に復元できます。途中の未配線も保存できます。ブラウザ内の自動保存は回路ごとに1つなので、複数の版を残すときは別名でファイルに保存してください。
+
+形式は `logic-lab-circuit` バージョン1。例は [加算器](projects/adder.json) と [時計](projects/clock.json) です。name は表示名、task はエディタの回路ID、hz は 1・2・5・10 のいずれか、nodes は部品の配列です。各部品の id は整数、t は種類、x と y は配置、name はラベル、v は入力または記憶値、i は入力ポート順に配線元の id を並べた配列です。未接続は null。1回路は80部品、ファイルは256 KiBまでです。
+
+波形の履歴、CPU・GPUのプログラム、合格記録はこのJSONに含みません。再読込後は停止状態で始まり、保存した入力と記憶値から再計算します。合格記録は「進捗」から別に書き出せます。
+
 ## 設計と限界
 
 | ファイル | 担当 |
@@ -26,7 +41,7 @@ ZIPを展開し、フォルダ内の `index.html` を開きます。ビルド不
 | hdl/ | SystemVerilog実装とテストベンチ |
 | tests/ | Node.jsの回帰テスト |
 
-回路エディタは遅延ゼロの論理モデルです。組合せループやラッチの帰還はエラーにし、DFFには専用CLKを接続します。ゲート遅延、ノイズ、アナログ挙動、メタステーブル状態は再現しません。採点は課題の組合せや検査列によるもので、任意の順序回路に対する形式的な等価性証明ではありません。
+回路エディタは遅延ゼロの論理モデルです。組合せループやラッチの帰還はエラーにし、DFFとカウンタには専用CLKを接続します。ゲート遅延、ノイズ、アナログ挙動、メタステーブル状態は再現しません。採点は課題の組合せや検査列によるもので、任意の順序回路に対する形式的な等価性証明ではありません。
 
 L8は命令ROM 256語×16ビット、データRAM 256語×8ビット、8ビットA・PC、16ビットIR、Z・Cを持つ独自の14命令CPUです。命令は取得・解読・実行の3周期。加算器、ALU、制御表の合格した構成を実行に使います。未組立部分は標準構成で動きます。エディタの配線をそのままCPUに読み込む機能はありません。パイプラインとキャッシュは比較用の独立実験です。RISC-Vバイナリは実行できません。
 
@@ -39,6 +54,9 @@ GPU実習は4レーンの8ビット演算と、32×24画素・RGB332の描画モ
 ```sh
 node tests/course.cjs
 node tests/circuit.cjs
+node tests/examples.cjs
+node tests/clock.cjs
+node tests/projects.cjs
 node tests/cpu.cjs
 node tests/gpu.cjs
 iverilog -g2012 -s tb_l8 -o l8_test hdl/l8.sv hdl/tb_l8.sv && vvp l8_test
@@ -47,6 +65,6 @@ iverilog -g2012 -s tb_gpu_raster -o raster_test hdl/gpu_raster.sv hdl/tb_gpu_ras
 iverilog -g2012 -DTEST_LINK -s tb_gpu_link -o link_test hdl/l8.sv hdl/gpu_raster.sv hdl/gpu_link.sv && vvp link_test
 ```
 
-Python の Playwright と Chromium を導入済みなら `python3 tests/browser.py` でPC幅・スマホ幅のオフライン試験を実行できます。必要なら環境変数 `CHROMIUM_PATH` に実行ファイル、`SCREENSHOTS` に画像を保存する既存フォルダを指定します。  講義とソースの対応は「資料室」と各節の参考資料に記載しています。初めに [MIT 6.004](https://computationstructures.org/lectures/lectures.pdf)、[TI SN74HC00](https://www.ti.com/lit/ds/symlink/sn74hc00.pdf)、[RV32I](https://docs.riscv.org/reference/isa/v20240411/unpriv/rv32.html)、[CUDA Programming Guide](https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/programming-model.html)、[IEEE 1800の公開窓口](https://www.accellera.org/downloads/ieee) を参照してください。
+Python の Playwright と Chromium を導入済みなら `python3 tests/browser.py` と `python3 tests/project_browser.py` でPC幅・スマホ幅のオフライン試験を実行できます。必要なら環境変数 `CHROMIUM_PATH` に実行ファイル、`SCREENSHOTS` に画像を保存する既存フォルダを指定します。  講義とソースの対応は「資料室」と各節の参考資料に記載しています。初めに [MIT 6.004](https://computationstructures.org/lectures/lectures.pdf)、[TI SN74HC00](https://www.ti.com/lit/ds/symlink/sn74hc00.pdf)、[RV32I](https://docs.riscv.org/reference/isa/v20240411/unpriv/rv32.html)、[CUDA Programming Guide](https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/programming-model.html)、[IEEE 1800の公開窓口](https://www.accellera.org/downloads/ieee) を参照してください。
 
 SystemVerilogは機能シミュレーションの実例です。ボード固有のピン・クロック制約、合成、配置配線、タイミング収束、実機書き込みは別工程です。

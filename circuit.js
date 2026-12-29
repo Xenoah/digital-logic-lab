@@ -1,18 +1,21 @@
-/* One-bit netlist. Only direct CLK -> DFF.C connections may clock state.
+/* One-bit netlist. Only a direct CLK connection clocks a DFF or counter.
  * Acyclic transparent latches and combinational gates settle in topological order.
- * All D inputs are read before any flip-flop is committed at a rising edge. */
+ * D and EN inputs are sampled before any register commits on a rising edge. */
 (function (global) {
 'use strict';
 const ports = {
  IN:[], CLK:[], ZERO:[], ONE:[], OUT:['Y'], NOT:['A'], AND:['A','B'], OR:['A','B'], XOR:['A','B'],
- NAND:['A','B'], NOR:['A','B'], XNOR:['A','B'], MUX:['0','1','S'], LATCH:['D','EN'], DFF:['D','C']
+ NAND:['A','B'], NOR:['A','B'], XNOR:['A','B'], MUX:['0','1','S'], LATCH:['D','EN'], DFF:['D','C'], MOD60:['EN','C'], MOD24:['EN','C']
 };
 const normal = ['NOT','AND','OR','XOR','NAND','NOR','XNOR'];
-const comb = [...normal, 'MUX'], seq = [...comb, 'DFF'], all = [...seq, 'LATCH','ZERO','ONE','IN','CLK','OUT'];
+const comb = [...normal, 'MUX'], seq = [...comb, 'DFF'], all = [...seq, 'MOD60','MOD24','LATCH','ZERO','ONE','IN','CLK','OUT'];
 const input = n=> n.t==='IN'||n.t==='CLK';
 const io = n=> input(n)||n.t==='OUT';
 const clone = ns=>ns.map(n=>({...n,i:[...n.i]}));
-const onlyClk = (a,b,k)=> a.t==='CLK' ? b.t==='DFF'&&k===1 : b.t!=='DFF'||k!==1;
+const modulus = t=>t==='MOD60'?60:t==='MOD24'?24:0;
+const clocked = n=>n.t==='DFF'||modulus(n.t)!==0;
+const onlyClk = (a,b,k)=> (a.t==='CLK')===(clocked(b)&&k===1);
+const digits = n=>n.v==='X'?'XX':String(n.v).padStart(2,'0');
 const flip = a=>a==='X'?'X':1-a;
 function gate(t,a,b,s){
  switch(t){
@@ -47,18 +50,28 @@ function evaluate(nodes) {
    active.add(id);
    const [a,b,s]=n.i.map(get);
    active.delete(id);
+   // The count itself is state. Only CO travels over this one-bit wire.
+   // CO is combinational, so each upper digit sees the lower digit's enable
+   // and its terminal-count predicate before their common clock edge.
+   const m=modulus(n.t);
+   if(m)return values[id]=gate('AND',a,n.v==='X'?'X':Number(n.v===m-1));
    if(n.t==='LATCH') n.v=gate('MUX',n.v,a,b);
    return values[id]=n.t==='LATCH'?n.v:gate(n.t,a,b,s);
  }
  for(const n of nodes) get(n.id);
  if(cycle||badClock)for(const n of nodes)if(!input(n))values[n.id]='X';
- const issue=cycle?'組合せループです。帰還には DFF を挟みます。':badClock?'CLK は DFF の C 専用です。':open?('未配線 '+open+' 端子'):'';
+ const issue=cycle?'組合せループです。帰還には DFF を挟みます。':badClock?'CLK は DFF・カウンタの C 専用です。':open?('未配線 '+open+' 端子'):'';
  return {values,issue,cycle,badClock,open};
 }
 function clock(nodes, ids=nodes.filter(n=>n.t==='CLK').map(n=>n.id)){
  const before=evaluate(nodes), rise=nodes.filter(n=>ids.includes(n.id)&&n.t==='CLK'&&n.v===0).map(n=>n.id);
  for(const n of nodes){
-   if(n.t==='DFF'&&rise.includes(n.i[1])) n.v=before.cycle||before.badClock?'X':(before.values[n.i[0]]??'X');
+   if(clocked(n)&&rise.includes(n.i[1])){
+     const data=before.cycle||before.badClock?'X':(before.values[n.i[0]]??'X');
+     if(n.t==='DFF')n.v=data;
+     else if(data==='X'||n.v==='X')n.v='X';
+     else if(data===1)n.v=(n.v+1)%modulus(n.t);
+   }
    if(n.t==='CLK'&&ids.includes(n.id)) n.v^=1;
  }
  return evaluate(nodes);
@@ -272,12 +285,13 @@ function symbol(type) {
 const portKey=(n,k)=>n.id+','+k;
 function drawNode(n,values,pending,selected,locked){
  const h=height(n),v=values[n.id],c=color(v),mid=h/2;
- const label=esc(n.name);
+ const label=esc(n.name),mod=modulus(n.t);
+ const description=mod?label+' ・ '+digits(n)+' / '+mod+' ・ CO = '+v:label+' = '+v;
  const hot=selected===n.id,source=input(n),sink=n.t==='OUT';
  const action=source?'信号を切り替える':locked?'値を確認する':'選択、ドラッグで移動';
  const port=k=>{
    const key=portKey(n,k), y=k<0?mid:pinY(n,k)-n.y, x=k<0?W:0;
-   const pin=k<0?'出力':'入力 '+ports[n.t][k],hi=pending===key;
+   const pin=k<0?(mod?'出力 CO':'出力'):'入力 '+ports[n.t][k],hi=pending===key;
    const pc=k<0?c:n.i[k]===null?'#99a9bd':color(values[n.i[k]]);
    return `<g data-pin="${key}" ${locked?'':'tabindex="0" role="button"'} aria-label="${label} ${pin}">
       <title>${label} ・ ${pin}</title>
@@ -296,6 +310,18 @@ function drawNode(n,values,pending,selected,locked){
    body=`<text x="20" y="26" font-size="16" font-weight="700">${label}</text>
    <text x="20" y="48" font-size="17" font-weight="700" fill="${c}">${v}</text>
    <circle cx="78" cy="32" r="19" fill="${c}" fill-opacity=".12"/><circle cx="78" cy="32" r="12" fill="${v===0?'#b8c6d9':c}"/>`;
+ }else if(mod){
+   // Keep the existing 110 × 64 package and pin coordinates for project files.
+   const size=Array.from(n.name).reduce((w,ch)=>w+(ch.charCodeAt(0)>255?1:0.62),0);
+   const fit=size>5?' textLength="61" lengthAdjust="spacingAndGlyphs"':'';
+   body=`<text x="55" y="14" font-size="12" font-weight="700" text-anchor="middle"${fit}>${label}</text>
+   <text x="12" y="22" fill="#526984" font-size="11" font-weight="600">EN</text>
+   <text x="13" y="49" fill="#526984" font-size="11" font-weight="600">C</text>
+   <path d="M8 42l4 4-4 4" fill="none" stroke="#526984" stroke-width="1.45"/>
+   <rect x="30" y="20" width="48" height="36" rx="6" fill="#112d4c"/>
+   <text x="54" y="47" font-size="26" font-weight="700" text-anchor="middle" fill="${n.v==='X'?'#ffce80':'#9df7d7'}">${digits(n)}</text>
+   <text x="91" y="27" text-anchor="middle" fill="#526984" font-size="11" font-weight="600">CO</text>
+   <text x="91" y="45" text-anchor="middle" font-size="16" font-weight="700" fill="${c}">${v}</text>`;
  }else if(n.i.length===0){
    body=title+`<text x="55" y="48" font-size="22" text-anchor="middle" fill="${c}">${v}</text>`;
  }else{
@@ -304,14 +330,14 @@ function drawNode(n,values,pending,selected,locked){
    `<text x="91" y="${mid+6}" text-anchor="middle" font-size="16" font-weight="700" fill="${c}">${v}</text>`;
  }
  return `<g transform="translate(${n.x} ${n.y})" font-family="${font}" fill="#172846">
-   <g class="ce-body" data-node="${n.id}" tabindex="0" role="button" aria-label="${label} = ${v}、${action}">
-   <title>${label} ・ ${action}</title>
+   <g class="ce-body" data-node="${n.id}" tabindex="0" role="button" aria-label="${description}、${action}">
+   <title>${description} ・ ${action}</title>
    <rect width="${W}" height="${h}" rx="10" y="3" fill="#20304a" fill-opacity=".075"/>
    <rect width="${W}" height="${h}" rx="10" stroke-width="${hot?2.4:1.5}" stroke="${hot?'#3259e8':source?'#abc3ef':sink?'#91c9c5':'#bccbdb'}" fill="${source?'#f3f7ff':sink?'#eefbf8':'#fff'}"/>
    ${body}</g>${n.i.map((_,k)=>port(k)).join('')}${sink?'':port(-1)}</g>`;
 }
 function wave(ns,history,selected){
- const targets=ns.filter(n=>io(n)||n.id===selected);
+ const targets=ns.filter(n=>io(n)||modulus(n.t)||n.id===selected);
  if(!targets.length||!history.length)return '<p>入力と出力を配置してください。</p>';
  const w=52+history.length*32,h=24+targets.length*34;
  let lines='';
@@ -321,7 +347,7 @@ function wave(ns,history,selected){
  });
  targets.forEach((n,i)=>{
    const y=27+i*34;
-   lines+=`<text x="4" y="${y+14}" fill="#364a63" font-weight="bold">${esc(n.name)}</text>`;
+   lines+=`<text x="4" y="${y+14}" fill="#364a63" font-weight="bold">${esc(n.name)}${modulus(n.t)?" CO":""}</text>`;
    let last;
    history.forEach(({values},j)=>{
      const x=51+j*32,v=values[n.id],b=y+(v===1?0:v===0?19:9.5),c=color(v);
@@ -332,66 +358,283 @@ function wave(ns,history,selected){
  });
  return `<svg width="${w}" height="${h}" font-size="12" font-family="${font}" role="img" aria-label="入力操作ごとの論理波形。上が1、下が0。">${lines}</svg>`;
 }
-const captions={IN:'入力',OUT:'出力',CLK:'クロック',LATCH:'Dラッチ',ZERO:'定数 0',ONE:'定数 1'};
+const captions={MOD60:'MOD60',MOD24:'MOD24',IN:'入力',OUT:'出力',CLK:'クロック',LATCH:'Dラッチ',ZERO:'定数 0',ONE:'定数 1'};
 const keyOf=id=>'logic-lab.circuit.1.'+id;
+// Project files contain only data. Never evaluate code, HTML or arbitrary object keys from a file.
+const examples=global.CircuitExamples || (typeof require==='function'?require('./examples.js'):{});
+const isExample=id=>Object.hasOwn(examples,id);
+const workspace=id=>id==='free'||isExample(id);
+const knownTask=id=>typeof id==='string'&&(Object.hasOwn(configs,id)||isExample(id));
+const configFor=id=>isExample(id)?{...configs.free,...examples[id],id}:configs[id];
+const fresh=id=>isExample(id)?examples[id].build():build(id,'start');
+const fileCap=256*1024;
+const cleanText=(s,max)=>typeof s==='string'&&!!s.trim()&&s.length<=max&&!/[\u0000-\u001F\u007F]/.test(s);
+function validateNodes(id,raw){
+ if(!Array.isArray(raw)||raw.length>80)throw Error('回路には部品を80個まで保存できます。');
+ const ids=new Map();
+ const ns=raw.map(n=>{
+  if(!n||!Number.isSafeInteger(n.id)||n.id<0||n.id>1000000||ids.has(n.id))throw Error('部品IDが不正または重複しています。');
+  if(typeof n.t!=='string'||!Object.hasOwn(ports,n.t)||!configFor(id).allowed.includes(n.t)&&!io(n))throw Error('この回路で使用できない部品が含まれています。');
+  if(!cleanText(n.name,12)||![n.x,n.y].every(x=>Number.isFinite(x)&&x>=0&&x<=10000))throw Error('部品名または配置の値を確認してください。');
+  if(!Array.isArray(n.i)||n.i.length!==ports[n.t].length)throw Error('入力の端子数が一致しません。');
+  const range=modulus(n.t)||2;
+  if(!(n.v==='X'&&!input(n))&&!(Number.isInteger(n.v)&&n.v>=0&&n.v<range))throw Error('部品の入力値や記憶値が範囲外です。');
+  const copy={id:n.id,t:n.t,x:n.x,y:n.y,name:n.name,v:n.v,i:n.i.slice()};
+  ids.set(n.id,copy);return copy;
+ });
+ for(const n of ns)n.i.forEach((src,k)=>{
+  if(src===null)return;
+  const a=ids.get(src);
+  if(!a||a.t==='OUT')throw Error('配線元の端子が見つかりません。');
+  if(!onlyClk(a,n,k))throw Error('クロック端子の配線が不正です。');
+ });
+ if(!workspace(id)){
+  const fixed=build(id,'start').filter(io);
+  if(ns.filter(io).length!==fixed.length||fixed.some(p=>ids.get(p.id)?.t!==p.t||ids.get(p.id).name!==p.name))
+   throw Error('組立課題の入出力端子が一致しません。');
+ }
+ return ns;
+}
+function parseProject(text){
+ if(typeof text!=='string'||text.length>fileCap)throw Error('ファイルが大きすぎます。上限は256 KiBです。');
+ let p;
+ try{p=JSON.parse(text.replace(/^\uFEFF/,''))}catch{throw Error('JSONの形式に誤りがあります。')}
+ if(p?.format!=='logic-lab-circuit'||p.version!==1)throw Error('Logic Lab の回路プロジェクト（バージョン1）を選んでください。');
+ if(!knownTask(p.task)||!cleanText(p.name,60))throw Error('課題の種類またはプロジェクト名を確認してください。');
+ if(p.hz!==undefined&&![1,2,5,10].includes(p.hz))throw Error('クロック速度が不正です。');
+ return {format:p.format,version:1,task:p.task,name:p.name.trim(),hz:p.hz||1,nodes:validateNodes(p.task,p.nodes)};
+}
+function encodeProject(task,name,nodes,hz=1){
+ const project=parseProject(JSON.stringify({format:'logic-lab-circuit',version:1,task,name,nodes,hz}));
+ return JSON.stringify(project,null,2)+'\n';
+}
 function read(id){
  try{
-   const ns=JSON.parse(localStorage.getItem(keyOf(id)));
-   const bit=v=>v===0||v===1||v==='X';
-   if(!Array.isArray(ns)||ns.length>80||new Set(ns.map(n=>n.id)).size!==ns.length||!ns.every(n=>
-     Number.isSafeInteger(n.id)&&n.id>=0&&Object.hasOwn(ports,n.t)&&Array.isArray(n.i)&&ports[n.t].length===n.i.length&&
-     n.i.every(x=>x===null||Number.isSafeInteger(x))&&typeof n.name==='string'&&n.name.length<=12&&
-     [n.x,n.y].every(x=>Number.isFinite(x)&&x>=0&&x<=10000)&&bit(n.v)
-   ))return;
-   if(id!=='free'){
-     const c=configs[id], expected=build(id,'start').filter(io);
-     if(ns.filter(io).length!==expected.length||expected.some(a=>!ns.some(n=>n.id===a.id&&n.t===a.t&&n.name===a.name))||
-       ns.some(n=>!io(n)&&!c.allowed.includes(n.t)))return;
-   }
-   if(ns.some(n=>n.i.some(i=>i!==null&&!ns.some(m=>m.id===i&&m.t!=='OUT'))))return;
-   return ns;
+   const raw=localStorage.getItem(keyOf(id));
+   if(!raw)return;
+   const data=JSON.parse(raw);
+   if(Array.isArray(data))return {nodes:validateNodes(id,data),name:configFor(id).title,hz:1}; // legacy editor
+   if(data.task===id)return parseProject(raw);
  }catch{}
+}
+function namedCounter(ns){
+ const get=(label,t)=>ns.find(n=>n.name===label&&n.t===t);
+ const trio=[get('時','MOD24'),get('分','MOD60'),get('秒','MOD60')];
+ return trio.every(Boolean)?trio:null;
+}
+function inspectAdder(ns,r){
+ const pin=(name,t)=>ns.find(n=>n.name===name&&n.t===t);
+ const vec=(key,t)=>[3,2,1,0].map(i=>pin(key+i,t));
+ const a=vec('A','IN'),b=vec('B','IN'),ci=pin('Ci','IN'),s=[pin('Co','OUT'),...vec('S','OUT')];
+ if(![...a,...b,ci,...s].every(Boolean))return;
+ const bits=arr=>arr.map(n=>r.values[n.id]).join(''),read=arr=>parseInt(bits(arr),2);
+ const answer=bits(s),expected=read(a)+read(b)+ci.v;
+ return {a:read(a),b:read(b),ci:ci.v,bits:answer,sum:answer.includes('X')?'X':read(s),expected};
+}
+// Verify a copy of the learner's wiring, leaving inputs, state and wave history untouched.
+function checkExample(id,original){
+ const ns=clone(original),initial=evaluate(ns);
+ const bad=reason=>({ok:false,reason});
+ if(initial.issue)return bad(initial.issue);
+ if(id==='adder'){
+  if(ns.some(n=>clocked(n)||n.t==='LATCH'))return bad('加算器の検査には組合せ回路を使ってください。');
+  if(!inspectAdder(ns,initial))return bad('入力 A0〜A3・B0〜B3・Ci と出力 S0〜S3・Co が必要です。');
+  for(let a=0;a<16;a++)for(let b=0;b<16;b++)for(let ci=0;ci<2;ci++){
+   for(const n of ns.filter(n=>n.t==='IN')){
+    if(n.name==='Ci')n.v=ci;
+    else if(/^[AB][0-3]$/.test(n.name))n.v=((n.name[0]==='A'?a:b)>>Number(n.name[1]))&1;
+   }
+   const ans=inspectAdder(ns,evaluate(ns));
+   if(ans.sum!==a+b+ci)return bad(a+' + '+b+' + '+ci+' の出力が '+ans.sum+' です。期待値は '+(a+b+ci)+' です。');
+  }
+  return {ok:true,reason:'全512入力で5ビットの出力が一致しました。'};
+ }
+ const q=namedCounter(ns),run=ns.find(n=>n.t==='IN'&&n.name==='RUN');
+ if(!q||!run)return bad('RUN・秒・分・時の部品と名前を確認してください。');
+ if(new Set(q.map(n=>n.i[1])).size!==1)return bad('3個のカウンタの C は同じ CLK につなぎます。');
+ const stamp=()=>q.map(digits).join(':');
+ const hms=t=>[Math.floor(t/3600)%24,Math.floor(t/60)%60,t%60];
+ const samples=[0,1,58,59,60,3599,3600,43259,46799,82799,86398,86399];
+ for(const t of samples)for(let en=0;en<=1;en++){
+   ns.filter(n=>n.t==='CLK').forEach(n=>n.v=0);
+   run.v=en;q.forEach((n,i)=>n.v=hms(t)[i]);
+   const start=stamp(),target=hms(t+en).map(v=>String(v).padStart(2,'0')).join(':');
+   for(let edge=0;edge<2;edge++){
+     clock(ns);
+     if(stamp()!==target)return bad(start+'、RUN = '+en+' の'+(edge?'立ち下がり':'立ち上がり')+'で '+stamp()+' になりました。期待値は '+target+' です。');
+   }
+ }
+ return {ok:true,reason:'24条件で時刻が一致しました。停止、分・時の繰り上がり、午前0時への移行を確認しました。'};
 }
 function mount(root,id,done=()=>{},onChange=()=>{}){
  let c,ns,backup=null,undo=[],redo=[],selected=null,pending=null,zoom=1,history=[],timer,drag,links=[],cacheIssue='',step=0;
  const $=s=>root.querySelector(s);
  const byID=i=>ns.find(n=>n.id===i);
- const free=()=>c.id==='free';
+ const free=()=>workspace(c.id);
+ let hz=1,candidate=null,generation=0;
+ const name=()=>$('[data-project-name]').value.trim()||c.title;
+ function status(message='',bad=false){
+   const label=$('[data-project-status]');
+   label.classList.toggle('ce-warn',bad);label.textContent=message;
+ }
+ function cancelImport(){
+   generation++;candidate=null;$('[data-project-review]').hidden=true;status();
+ }
+ async function offer(file){
+   if(!file)return;
+   stop();cancelImport();const ticket=generation;
+   try {
+     if(file.size>fileCap)throw Error('256 KiBを超えるファイルは開けません。');
+     const p=parseProject(await file.text());
+     if(ticket!==generation)return;
+     candidate=p;
+     status('「'+p.name+'」の'+p.nodes.length+'部品を「'+configFor(p.task).title+'」に読み込みます。今の内容は「戻す」で復元できます。');
+     $('[data-project-review]').hidden=false;
+   }catch(e){if(ticket===generation)status(e.message,true)}
+ }
+ function exportFile(){
+   stop();cancelImport();
+   try{
+     const data=encodeProject(c.id,name(),ns,hz);
+     const link=document.createElement('a');
+     const basename=name().replace(/[\\/:*?"<>|]/g,'_').replace(/\.json$/i,'')||'logic-lab';
+     link.download=basename+'.json';link.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));
+     root.append(link);link.click();link.remove();
+     setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+     status('「'+link.download+'」のダウンロードを開始しました。');
+   }catch(e){status(e.message,true)}
+ }
+ function openCandidate(){
+   if(!candidate)return;
+   const p=candidate;
+   if(c.id!==p.task){renderTask(p.task);onChange(p.task)}
+   else if(backup)action('sample');
+   stop();cancelImport();remember();
+   ns=p.nodes;hz=p.hz;$('[data-speed]').value=hz;$('[data-project-name]').value=p.name;
+   selected=null;pending=null;drag=null;resetHistory();fit(false);
+   $('.ce-feedback').textContent='';setMsg(instruction());refresh(true);
+   status('「'+p.name+'」を読み込みました。前の回路は「戻す」で復元できます。');
+ }
+ function snapshot(before=ns){
+   return {nodes:clone(before),name:name(),hz,zoom};
+ }
+ function undoState(s){
+   stop();pending=null;selected=null;drag=null;
+   ns=s.nodes;hz=s.hz;zoom=s.zoom;$('[data-speed]').value=hz;$('[data-project-name]').value=s.name;
+   resetHistory();$('.ce-feedback').textContent='';status();setMsg(instruction());refresh(true);
+ }
+ function setTime(){
+   const trio=namedCounter(ns);
+   const match=/^([01]?\d|2[0-3]):([0-5]\d):([0-5]\d)$/.exec($('[data-time]').value.trim());
+   if(!trio||!match){setMsg('時刻を 00:00:00 〜 23:59:59 で入力してください。',true);return}
+   delete $('[data-time]').dataset.editing;
+   stop();remember();trio.forEach((n,i)=>n.v=Number(match[i+1]));
+   ns.filter(n=>n.t==='CLK').forEach(n=>n.v=0);
+   resetHistory();refresh();setMsg('時刻を設定し、CLK を 0 にしました。');
+ }
+ function setOperands(){
+   const inputs=Array.from(root.querySelectorAll('[data-operand]'));
+   if(inputs.some(el=>!el.value||!el.checkValidity())){setMsg('A と B は 0 〜 15 の整数で入力してください。',true);return}
+   stop();remember();
+   inputs.forEach(el=>delete el.dataset.editing);
+   for(const el of inputs)for(let i=0;i<4;i++){
+    const n=ns.find(n=>n.t==='IN'&&n.name===el.dataset.operand+i);
+    if(n)n.v=(Number(el.value)>>i)&1;
+   }
+   refresh(false,true);setMsg('A と B の入力を反映しました。Ci は個別に切り替えられます。');
+ }
+ function updatePanel(r){
+   const panel=$('.ce-live'),res=$('[data-project-result]'),trio=free()&&namedCounter(ns),sum=free()&&inspectAdder(ns,r);
+   const timing=$('.ce-timing'),dock=trio?$('.ce-live'):$('.ce-foot');
+   if(timing.parentNode!==dock)dock.append(timing);
+   panel.hidden=!(trio||sum);
+   if(panel.hidden)return;
+   $('[data-clock-tools]').hidden=!trio;
+   $('[data-adder-tools]').hidden=!!trio;
+   const stamped=trio&&trio.map(digits).join(':');
+   if(trio){
+      if(!stamped.includes('X')&&!$('[data-time]').dataset.editing)$('[data-time]').value=stamped;
+      res.textContent=stamped;
+      $('[data-info]').textContent=r.issue?'配線を確認してください。':('時　分　秒　／　'+hz+' Hz 目安');
+   }else{
+      for(const el of root.querySelectorAll('[data-operand]'))if(!el.dataset.editing)el.value=sum[el.dataset.operand.toLowerCase()];
+      res.textContent=sum.a+' + '+sum.b+' + '+sum.ci+' = '+sum.sum;
+      $('[data-info]').textContent='Co · S3〜S0　'+sum.bits+'　'+(sum.sum===sum.expected?'一致':'期待値 '+sum.expected);
+   }
+ }
+
  const setMsg=(s,err=false)=>{ $('.ce-msg').textContent=s; $('.ce-msg').classList.toggle('ce-warn',err); };
  const instruction=()=>backup?'手本を表示中です。入力を切り替えて動作を確認できます。':'右の出力端子と左の入力端子を順にタップで接続。線をタップで解除。';
  function stop(){clearInterval(timer);timer=null;if($('[data-act=run]'))$('[data-act=run]').textContent='連続動作';}
  function save(){
    if(backup)return;
-   try{localStorage.setItem(keyOf(c.id),JSON.stringify(ns));cacheIssue='';}
+   try{localStorage.setItem(keyOf(c.id),JSON.stringify({format:'logic-lab-circuit',version:1,task:c.id,name:name(),hz,nodes:ns}));cacheIssue='';}
    catch{cacheIssue='ブラウザに保存できません。';}
    $('.ce-save').textContent=cacheIssue||'この端末に自動保存';
  }
  function renderTask(next){
-   stop(); c=configs[next]||tasks[0];
-   ns=read(c.id)||build(c.id,'start');
+   stop();generation++;candidate=null;c=configFor(next)||tasks[0];
+   const saved=read(c.id);
+   ns=saved?.nodes||fresh(c.id);hz=saved?.hz||1;
    backup=null;undo=[];redo=[];selected=null;pending=null;drag=null;
    const choices=tasks.map((t,i)=>`<option value="${t.id}">${String(i+1).padStart(2,'0')}　${t.title}</option>`).join('');
    root.innerHTML=`<div class="ce">
+    <section class="ce-project">
+     <div class="ce-row ce-pheader">
+      <div class="ce-row ce-shortcuts">
+       <span>回路プロジェクト</span>
+       <button data-example="free">自由制作</button>
+       <button data-example="adder">4ビット加算器</button>
+       <button data-example="clock">24時間時計</button>
+      </div>
+      <div class="ce-row ce-filetools">
+       <input data-project-name maxlength="60" aria-label="プロジェクト名" placeholder="プロジェクト名">
+       <button data-act="export" title="回路をJSONファイルとして保存">JSON保存</button>
+       <button data-act="open">JSON読込</button>
+       <input type="file" data-project-file accept=".json,application/json" hidden>
+      </div>
+     </div>
+     <div class="ce-row ce-incoming">
+      <span data-project-status role="status"></span>
+      <div class="ce-row" data-project-review hidden><button data-act="import" class="primary">読み込む</button><button data-act="cancel">キャンセル</button></div>
+     </div>
+    </section>
     <section class="ce-assignment">
      <div class="ce-row ce-head">
-      <label>組立課題 <select class="ce-pick" aria-label="組立課題">${choices}<option value="free">自由制作</option></select></label>
+      <label>回路選択 <select class="ce-pick" aria-label="組立課題">${choices}<option value="free">自由制作</option><option value="adder">4ビット加算器</option><option value="clock">24時間時計</option></select></label>
       <div class="ce-row">
-       <button data-act="hint">ヒント</button>
+       <button data-act="hint">${isExample(c.id)?'組み方':'ヒント'}</button>
+       ${isExample(c.id)?'<button data-act="blank">部品だけ配置</button><button data-act="reset">作例に戻す</button><button data-act="probe" class="primary">動作を検査</button>':''}
        ${free()?'':'<button data-act="sample">手本を見る</button><button class="primary" data-act="check">採点する</button>'}
       </div>
      </div>
-     <p class="ce-desc">${esc(c.desc)}</p>
-     <div class="ce-help" hidden>${esc(c.hint)} ${free()?'':'<button data-act="scaffold">手本の部品だけ配置</button>'}</div>
+     <p class="ce-desc">${c.id==='clock'?'1周期で1秒進みます。RUN を 1 にして、午前0時への繰り上がりを確かめましょう。':c.id==='adder'?'全加算器を4段つなぐ回路です。A、B、桁上がり入力 Ci を変えて出力を確かめましょう。':esc(c.desc)}</p>
+     <div class="ce-help" hidden>${esc(isExample(c.id)?c.desc:c.hint)} ${free()?'':'<button data-act="scaffold">手本の部品だけ配置</button>'}</div>
      <div class="ce-feedback" role="status"></div>
     </section>
+    <section class="ce-live" hidden>
+     <div><output data-project-result></output><small data-info></small></div>
+     <div class="ce-row" data-clock-tools>
+      <input data-time aria-label="時計の設定時刻" placeholder="時:分:秒" maxlength="8" value="23:59:55">
+      <button data-act="settime">時刻設定</button>
+     </div>
+     <div class="ce-row" data-adder-tools>
+      <label>A <input data-operand="A" type="number" min="0" max="15" value="7"></label>
+      <label>B <input data-operand="B" type="number" min="0" max="15" value="5"></label>
+      <button data-act="operands">入力する</button>
+     </div>
+    </section>
     <section class="ce-board">
-     <div class="ce-palette ce-row"><b>部品を追加</b>${c.allowed.map(t=>`<button data-add="${t}">${captions[t]||t}</button>`).join('')}</div>
+     ${isExample(c.id)?'<details class="ce-parts"><summary>部品を追加</summary>':''}
+     <div class="ce-palette ce-row">${isExample(c.id)?'':'<b>部品を追加</b>'}${c.allowed.map(t=>`<button data-add="${t}">${captions[t]||t}</button>`).join('')}</div>
+     ${isExample(c.id)?'</details>':''}
      <div class="ce-row ce-tools">
       <div class="ce-row">
        <button data-act="undo" aria-label="元に戻す" title="配線・配置を元に戻す">↶ 戻す</button>
        <button data-act="redo" aria-label="やり直す" title="やり直す">↷</button>
        <button data-act="delete">削除</button>
-       <button data-act="reset">最初から</button>
+       ${isExample(c.id)?'':'<button data-act="reset">最初から</button>'}
+       ${free()?'<button data-act="rename">端子名を変更</button>':''}
       </div>
       <div class="ce-row">
        <button data-act="minus" aria-label="縮小">−</button>
@@ -406,6 +649,8 @@ function mount(root,id,done=()=>{},onChange=()=>{}){
       <div class="ce-row ce-timing">
        <button data-act="zero">入力と記憶を初期化</button>
        <button data-act="tick">半周期</button>
+       <button data-act="cycle">1周期</button>
+       <select aria-label="クロック周波数" data-speed><option value="1">1 Hz</option><option value="2">2 Hz</option><option value="5">5 Hz</option><option value="10">10 Hz</option></select>
        <button data-act="run">連続動作</button>
       </div>
      </div>
@@ -421,18 +666,34 @@ function mount(root,id,done=()=>{},onChange=()=>{}){
     </div>
     <details class="ce-card ce-detail">
      <summary>操作方法とシミュレーションの前提</summary>
+     <p>JSON作例をダウンロード　<a download href="./projects/adder.json">4ビット加算器</a>　<a download href="./projects/clock.json">24時間時計</a></p>
      <ul>
+      <li>JSON保存は表示中の1回路の部品、配線、座標、入力と記憶値、クロックの速度、名前を保存します。採点結果や波形は含みません。JSON読込では内容を確認してから対象の回路を置き換えます。自由制作・加算器・時計の編集内容は別々に自動保存します。</li>
+      <li>MOD60・MOD24 は同期カウンタです。EN = 1 の立ち上がりで1増え、最大値で0に戻ります。出力 CO は EN = 1 かつ最大値の間だけ1です。波形に出るのは CO です。秒・分・時の名前を付けた MOD60・MOD60・MOD24 の現在値を時刻として表示します。連続動作はブラウザのタイマーを使うため実時間とはずれます。</li>
       <li>入力スイッチ、または図の下のボタンを押すと 0 と 1 が切り替わります。出力端子から複数の入力へ分岐できます。各入力の接続元は 1 本で、再接続すると前の線を置き換えます。再度同じ端子を選ぶか空白で解除します。</li>
       <li>部品を選択すると接続中の線が強調されます。部品本体をドラッグして移動。空白のスワイプでスクロール。倍率を押すと全体を表示します。部品を選択して「削除」で取り外し、配置や配線は 40 回まで戻せます。課題の入出力は固定です。自由制作も含め計 80 個まで置けます。</li>
-      <li>配線・部品の編集時は状態と波形を初期化します。未接続は X とし、0 AND X = 0 など確定できる値は表示します。組合せ回路およびラッチを通る組合せループは計算対象外です。制御信号が X のラッチは、保持値と D が等しい場合だけ値を確定します。</li>
-      <li>CLK は DFF の C 専用です。複数の CLK があるとき「半周期」は全部を同時に反転します。立ち上がり直前の D を同時に取り込み、組合せ論理を再評価します。LATCH は EN = 1 で透過。記憶素子は 0 で開始します。これは実機の電源投入時の保証ではありません。</li>
+      <li>配線・部品の編集時は記憶や波形を初期化します。自由制作と作例では入力スイッチを保持します。未接続は X とし、0 AND X = 0 など確定できる値は表示します。組合せ回路およびラッチを通る組合せループは計算対象外です。制御信号が X のラッチは、保持値と D が等しい場合だけ値を確定します。</li>
+      <li>CLK は DFF・カウンタの C 専用です。複数の CLK があるとき「半周期」は全部を同時に反転します。立ち上がり直前の D を同時に取り込み、組合せ論理を再評価します。LATCH は EN = 1 で透過。記憶素子は 0 で開始します。これは実機の電源投入時の保証ではありません。</li>
       <li>遅延ゼロの論理モデルです。波形の横軸は操作順で、実時間・短パルス・セットアップ／ホールド・電圧や電流は表しません。組合せ課題は全入力、順序課題は所定の長さの全入力系列で比較します。有限の試験はすべての未来の動作を保証しません。</li>
      </ul>
     </details>
    </div>`;
+   $('[data-project-name]').value=saved?.name||c.title;
+   $('[data-project-name]').oninput=()=>save();
+   $('[data-project-file]').onchange=e=>{const f=e.target.files[0];e.target.value='';offer(f)};
+   $('[data-speed]').value=hz;
+   for(const el of root.querySelectorAll('[data-operand],[data-time]')){
+     el.oninput=()=>{stop();el.dataset.editing='true'};
+     el.onkeydown=e=>{if(e.key==='Enter')action(el.matches('[data-time]')?'settime':'operands')};
+   }
+   $('[data-speed]').onchange=e=>{stop();hz=Number(e.target.value);refresh()};
+   for(const b of root.querySelectorAll('[data-example]')){
+      b.setAttribute('aria-pressed',b.dataset.example===c.id);
+      b.onclick=()=>{if(c.id!==b.dataset.example){renderTask(b.dataset.example);onChange(c.id)}};
+   }
    $('.ce-pick').value=c.id;
    $('.ce-pick').onchange=e=>{const val=e.target.value;renderTask(val);onChange(val);};
-   resetHistory();fit(false);refresh(true);setMsg(instruction());
+   resetHistory();fit(isExample(c.id));refresh(true);setMsg(instruction());
  }
  function resetHistory(){history=[];step=0;}
  function resetState(){for(const n of ns)n.v=0;resetHistory();}
@@ -479,7 +740,11 @@ function mount(root,id,done=()=>{},onChange=()=>{}){
    $('[data-act=redo]').disabled=!!backup||!redo.length;
    $('[data-act=delete]').disabled=!!backup||selected===null||!free()&&io(byID(selected));
    for(const b of root.querySelectorAll('[data-add],[data-act=reset],[data-act=check],[data-act=scaffold]'))b.disabled=!!backup;
-   for(const b of root.querySelectorAll('[data-act=tick],[data-act=run]'))b.hidden=!ns.some(n=>n.t==='CLK');
+   const hasClock=ns.some(n=>n.t==='CLK');
+   for(const b of root.querySelectorAll('[data-act=tick],[data-act=run],[data-act=cycle],[data-speed]'))b.hidden=!hasClock;
+   for(const b of root.querySelectorAll('[data-act=export],[data-project-name]'))b.disabled=!!backup;
+   if(free())$('[data-act=rename]').disabled=selected===null||!(io(byID(selected))||modulus(byID(selected).t));
+   updatePanel(r);
    if(!free())$('[data-act=sample]').textContent=backup?'自分の回路へ':'手本を見る';
    if(!c.steps&&!free()){
      const rows=grade(c.id,ns).rows;
@@ -488,18 +753,22 @@ function mount(root,id,done=()=>{},onChange=()=>{}){
        <div class="ce-scroll"><table><thead><tr><th>入力</th><th>期待</th><th>実測</th><th>判定</th></tr></thead><tbody>${rows.map(row=>`<tr class="${row.vec===cur?'ce-current':''}"><td>${row.vec}</td><td>${row.expected}</td><td>${row.actual}</td><td class="${row.match?'ce-yes':'ce-warn'}">${row.match?'○':'×'}</td></tr>`).join('')}</tbody></table>${rows.length?'':'ループを解消してください。'}</div>`;
    }else{
      const count=2**(c.ins.filter(k=>k!=='CLK').length*c.steps);
-     $('.ce-verify').innerHTML=`<h3>出力モニター</h3><div class="ce-row ce-values">${ns.filter(n=>n.t==='OUT').map(n=>`<b>${esc(n.name)}　<span style="color:${color(r.values[n.id])}">${r.values[n.id]}</span></b>`).join('')}</div>
-       <p>${free()?'採点のない作業用スペースです。部品を追加し、自由に動作を試せます。':c.id==='latch'?'採点では 4 ステップの全 256 系列で、各入力変更後の値を照合します。':`採点では ${c.steps} 周期の全 ${count} 系列で、初期、立ち上がり直前・直後、立ち下がり直後を照合します。`}</p>`;
+     $('.ce-verify').innerHTML=`<h3>出力モニター</h3><div class="ce-row ce-values">${ns.filter(n=>n.t==='OUT'||modulus(n.t)).map(n=>`<b>${esc(n.name)}${modulus(n.t)?' CO':''}　<span style="color:${color(r.values[n.id])}">${r.values[n.id]}</span></b>`).join('')}</div>
+       <p>${c.id==='clock'?'CO は次の桁を進める信号です。全桁が最大値で RUN = 1 なら、次の立ち上がりで午前0時に戻ります。':c.id==='adder'?'繰り上がり Co と和 S3〜S0 で最大31を表します。動作を検査すると全512入力を試せます。':free()?'採点のない作業用スペースです。部品を追加し、自由に動作を試せます。':c.id==='latch'?'採点では 4 ステップの全 256 系列で、各入力変更後の値を照合します。':`採点では ${c.steps} 周期の全 ${count} 系列で、初期、立ち上がり直前・直後、立ち下がり直後を照合します。`}</p>`;
    }
    save();
  }
  function remember(before=clone(ns)){
-   undo.push(before);if(undo.length>40)undo.shift();
+   undo.push(snapshot(before));if(undo.length>40)undo.shift();
    redo=[];
  }
  function changed(message=instruction()){
    stop();pending=null;selected=null;
-   resetState();$('.ce-feedback').textContent='';setMsg(message);refresh(true);
+   if(free()){
+     for(const n of ns)if(n.t!=='IN')n.v=0;
+     resetHistory();
+   }else resetState();
+   $('.ce-feedback').textContent='';setMsg(message);refresh(true);
  }
  function choosePin(key){
    if(backup)return;
@@ -510,7 +779,7 @@ function mount(root,id,done=()=>{},onChange=()=>{}){
    const p=[pending,key].map(s=>s.split(',').map(Number)).sort((a,b)=>a[1]-b[1]);
    const [[u,j],[v,k]]=p;
    if(j!==-1||k===-1){pending=key;setMsg('右の出力と左の入力を 1 つずつ選んでください。',true);refresh();return;}
-   if(!onlyClk(byID(u),byID(v),k)){setMsg('CLK と DFF の C は互いにのみ接続できます。',true);pending=null;refresh();return;}
+   if(!onlyClk(byID(u),byID(v),k)){setMsg('CLK は DFF・カウンタの C に接続してください。',true);pending=null;refresh();return;}
    remember();byID(v).i[k]=u;changed();
  }
  function toggle(n){
@@ -554,6 +823,25 @@ function mount(root,id,done=()=>{},onChange=()=>{}){
  }
  function action(a){
    switch(a){
+   case 'open':stop();$('[data-project-file]').click();break;
+   case 'import':openCandidate();break;
+   case 'export':exportFile();break;
+   case 'cancel':cancelImport();break;
+   case 'probe':{
+     stop();
+     const test=checkExample(c.id,ns);
+     $('.ce-feedback').innerHTML='<div class="'+(test.ok?'ce-good':'ce-bad')+'">'+esc(test.reason)+'</div>';
+     break;
+   }
+   case 'settime':setTime();break;
+   case 'operands':setOperands();break;
+   case 'rename':{
+     const n=byID(selected);if(!n||!free())break;
+     stop();const label=global.prompt('端子名（1〜8文字）',n.name)?.trim();
+     if(!label)break;
+     if(!cleanText(label,8)||ns.some(m=>m!==n&&m.name===label)){setMsg('重複しない8文字以内の名前を使ってください。',true);break}
+     remember();n.name=label;refresh(true);break;
+   }
    case 'check':if(!backup)showGrade();break;
    case 'next':{const v=tasks[tasks.indexOf(c)+1].id;renderTask(v);onChange(v);break;}
    case 'hint':$('.ce-help').hidden=!$('.ce-help').hidden;break;
@@ -562,11 +850,14 @@ function mount(root,id,done=()=>{},onChange=()=>{}){
      if(!backup){backup={ns,history,step,zoom};ns=build(c.id);resetHistory();fit();}
      else{({ns,history,step,zoom}=backup);backup=null;}
      $('.ce-feedback').textContent='';setMsg(instruction());refresh(true);break;
-   case 'reset':case 'scaffold':
-     remember();ns=build(c.id,a==='reset'?'start':'scaffold');fit(false);changed('部品の配置を変更しました。「戻す」で復元できます。');break;
+   case 'reset':case 'scaffold':case 'blank':
+     remember();ns=a==='scaffold'?build(c.id,'scaffold'):fresh(c.id);
+     if(a==='blank')for(const n of ns)n.i.fill(null);
+     stop();selected=null;pending=null;resetHistory();fit(a!=='blank'&&isExample(c.id));$('.ce-feedback').textContent='';status();
+     refresh(true);setMsg('部品の配置を変更しました。「戻す」で復元できます。');break;
    case 'undo':case 'redo':{
      const [stack,other]=a==='undo'?[undo,redo]:[redo,undo];
-     if(stack.length){other.push(clone(ns));ns=stack.pop();changed();}
+     if(stack.length){other.push(snapshot());undoState(stack.pop());}
      break;
    }
    case 'delete':
@@ -576,9 +867,10 @@ function mount(root,id,done=()=>{},onChange=()=>{}){
      }break;
    case 'zero':stop();resetState();refresh();break;
    case 'tick':stop();tick();break;
+   case 'cycle':stop();tick();tick();break;
    case 'run':
      if(timer)stop();
-     else{timer=setInterval(tick,600);$('[data-act=run]').textContent='停止';}
+     else{timer=setInterval(tick,500/hz);$('[data-act=run]').textContent='停止';}
      break;
    case 'clear':resetHistory();refresh();break;
    case 'fit':fit();refresh();break;
@@ -675,10 +967,10 @@ function mount(root,id,done=()=>{},onChange=()=>{}){
  }
  const events={click,keydown,pointerdown:pointerstart,pointermove:move,pointerup:up,pointercancel:up};
  Object.entries(events).forEach(([k,f])=>root.addEventListener(k,f));
- renderTask(Object.hasOwn(configs,id)?id:'and');
- return ()=>{stop();Object.entries(events).forEach(([k,f])=>root.removeEventListener(k,f));};
+ renderTask(knownTask(id)?id:'and');
+ return ()=>{generation++;stop();Object.entries(events).forEach(([k,f])=>root.removeEventListener(k,f));};
 }
-const api={tasks,build,grade,gate,evaluate,clock,mount,node};
+const api={tasks,build,grade,gate,evaluate,clock,mount,node,parseProject,encodeProject,inspectAdder,namedCounter,checkExample};
 global.Circuit=api;
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(typeof window==='undefined'?globalThis:window);

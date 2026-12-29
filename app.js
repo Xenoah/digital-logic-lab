@@ -44,7 +44,9 @@ function home(){
  <section class="cards" aria-label="章を選ぶ">${chapters.map(([title,desc,color,bg],i)=>{
   const keys=subset(i),n=count(keys);
   return `<a class="panel chapter" href="#${chapterPath(i)}" style="--accent:${color};--wash:${bg}"><div class="illustration"><b>CHAPTER ${num(i+1)}</b><h3>${title}</h3>${Art.symbol(i)}</div><div class="cardbody"><p>${desc}</p><div class="row">${track(n,keys.length)}<span>${n} / ${keys.length}</span>${icon(n===keys.length?'check':'arrow',18)}</div></div></a>`
- }).join('')}</section>`;
+ }).join('')}</section>
+ <div class="between roadtop"><h2>回路プロジェクト</h2><p>部品と配線を編集して、JSONで保存できます。</p></div>
+ <div class="row"><a class="button" href="#circuit/adder">${icon('circuit')}4ビット加算器</a><a class="button" href="#circuit/clock">${icon('bolt')}24時間時計</a><a class="button" href="#circuit/free">${icon('file')}JSONを開く・自由制作</a></div>`;
 }
 const ref=k=>`<a class="refline" target="_blank" rel="noopener noreferrer" href="${refs[k][1]}"><span>${refs[k][0]}<small>${refs[k][2]}</small></span>${icon('out',17)}</a>`;
 const crumb=s=>`<div class="crumb"><a href="#home">学習コース</a>${icon('next',14)} ${s}</div>`;
@@ -65,6 +67,7 @@ function lesson(i){
  ${l.choices.map((s,j)=>`<button data-answer="${j}">${'ABC'[j]}　${s}</button>`).join('')}<div class="feedback" aria-live="polite"></div></section>
  ${l.lab.length?'<h2>実習で確かめる</h2>'+l.lab.map(lablink).join(''):''}
  ${i>=20?'<a class="lablink" href="#library">'+icon('file')+' SystemVerilogの実装・テストと参考資料 '+icon('arrow')+'</a>':''}
+ ${i===6?'<a class="lablink" href="#circuit/adder">4ビット加算器をつくる →</a>':i===9?'<a class="lablink" href="#circuit/clock">24時間時計をつくる →</a>':''}
  <details style="margin-top:20px"><summary>この節の参考資料</summary>${l.sources.map(ref).join('')}</details>
  <div class="continue"><a href="#${i?lessons[i-1].path:'home'}" class="button">${icon('back',15)}${i?'前の節':'コース'}</a><a href="#${lessons[i+1]?.path||'progress'}" class="button primary">${i===23?'進捗を確認':'次の節へ'}${icon('next',15)}</a></div>
  </article></div>`;
@@ -84,11 +87,11 @@ function lesson(i){
 }
 function laboratory(area,id){
  const lab=labs[area];
- if(!lab.tasks.some(t=>t.id===id)&&!(area==='circuit'&&id==='free'))id=lab.tasks[0].id;
+ if(!lab.tasks.some(t=>t.id===id)&&!(area==='circuit'&&['free','clock','adder'].includes(id)))id=lab.tasks[0].id;
  main.innerHTML=`<div class="between labhead"><h1>${sections[area]}</h1><div class="row" id="related"></div></div><div id="work"></div><div class="continue" id="workNav"></div>`;
  const show=key=>{
   const k=area+'/'+key, idx=paths[k], l=lessons[idx];
-  $('#related').innerHTML=l?`${completed.has(k)?'<span style="color:var(--green)">✓ 合格済み</span>':''}<a href="#${l.path}">${icon('book',16)} 解説を読む</a>`:'<a href="#lesson/2">ゲートの使い方</a>';
+  $('#related').innerHTML=l?`${completed.has(k)?'<span style="color:var(--green)">✓ 合格済み</span>':''}<a href="#${l.path}">${icon('book',16)} 解説を読む</a>`:key==='clock'?'<a href="#lesson/10">同期カウンタの解説</a>':key==='adder'?'<a href="#lesson/7">全加算器の解説</a>':'<a href="#lesson/2">ゲートの使い方</a>';
   const chain=[...known],next=chain[chain.indexOf(k)+1];
   $('#workNav').innerHTML=`<a href="#progress" class="button">${icon('chart',16)}実習一覧</a>${l?'<a class="button primary" href="#'+(next||'progress')+'">次へ '+icon('arrow',16)+'</a>':''}`;
   if(l){recent=k;save()}
@@ -107,7 +110,7 @@ function progress(){
  ${track(completed.size,known.size)}<p>確認問題 ${count(checks)} / 24　 実習 ${completed.size-count(checks)} / ${Object.keys(tasks).length}</p>
  <p class="muted">正解した確認問題と、採点で合格した実習を記録します。回路の手本は閲覧用です。手本を閉じて自分で配線し、採点してみましょう。</p>
  <div class="row"><button id="export">進捗を書き出す</button><button id="import">進捗を取り込む</button><input type="file" accept="application/json,.json" id="file" hidden></div>
- <small class="muted">進捗ファイルには合格記録だけが入ります。取り込むと現在の記録に加わります。</small></div>
+ <small class="muted">回路の保存・読込は<a href="#circuit/free">回路エディタ</a>から行えます。進捗ファイルには合格記録だけが入ります。取り込むと現在の記録に加わります。</small></div>
  ${chapters.map(([name],i)=>{const items=subset(i);return `<section class="panel"><div class="between"><h3 style="margin:0">${num(i+1)}　${name}</h3><span>${count(items)} / ${items.length}</span></div>${items.map(k=>`<a class="checkrow" href="#${k}">${bubble(k)}<small>${k.startsWith('lesson/')?'確認':k.split('/')[0]==='circuit'?'回路':k.split('/')[0].toUpperCase()}</small>${label(k)}<span class="push">${icon('next',15)}</span></a>`).join('')}</section>`}).join('')}</div>`;
  $('#export').onclick=()=>{
   const a=document.createElement('a');a.download='logic-lab-progress.json';a.href=URL.createObjectURL(new Blob([JSON.stringify({completed:[...completed]})],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
@@ -131,7 +134,7 @@ function library(){
  <details class="panel"><summary>HDLを手元で実行する</summary><p>Icarus Verilogを導入し、展開先のルートで次を実行します。出力先に同名のファイルがないことを確認してください。</p><pre>iverilog -g2012 -s tb_l8 -o l8_test hdl/l8.sv hdl/tb_l8.sv\nvvp l8_test\niverilog -g2012 -s tb_gpu4 -o gpu_test hdl/gpu4.sv hdl/tb_gpu4.sv\nvvp gpu_test\niverilog -g2012 -s tb_gpu_raster -o raster_test hdl/gpu_raster.sv hdl/tb_gpu_raster.sv\nvvp raster_test\niverilog -g2012 -DTEST_LINK -s tb_gpu_link -o link_test hdl/l8.sv hdl/gpu_raster.sv hdl/gpu_link.sv\nvvp link_test</pre></details>
  <h2>オフラインで学ぶ</h2>
  <div class="panel"><p>ZIPをすべて展開し、フォルダ内の <code>index.html</code> をブラウザで開きます。教材本体は外部ライブラリや通信を使いません。参考サイトへ移動する場合は接続が必要です。</p>
- <p>進捗や作業はブラウザと保存場所に依存します。ファイルを直接開くと保存に制限がある場合があります。移動前に「進捗」で合格記録を書き出してください。</p>
+ <p>進捗や作業はブラウザと保存場所に依存します。ファイルを直接開くと保存に制限がある場合があります。移動前に「進捗」で合格記録を書き出し、必要な回路は回路エディタで個別にJSON保存してください。</p>
  <div class="row" style="margin-top:12px"><a class="button primary" href="https://github.com/Xenoah/digital-logic-lab/archive/refs/heads/main.zip">${icon('save')}教材とソースのZIP</a><a class="button" href="#progress">進捗を開く</a></div></div>
  <h2>参考資料と一次仕様</h2><p class="muted">本教材のL8、命令形式、描画装置、練習問題は独自設計です。下記の資料は理論や実機仕様を照らし合わせるために使えます。</p>
  ${Object.keys(refs).map(ref).join('')}</div>`
