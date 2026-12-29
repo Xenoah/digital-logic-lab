@@ -1,0 +1,100 @@
+/* L8 workbench */
+.cp-lab{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+.cp-lab :is(p,small){color:var(--muted);line-height:1.7}
+.cp-lab p{font-size:14px;margin:9px 0}
+.cp-lab h4{margin:0 0 8px}
+.cp-lab small{font-size:12px;font-weight:500}
+.cp-lab summary{font-weight:650;color:var(--blue);font-size:14px;padding:6px 0}
+.cp-lab :is(button,select){padding:8px 11px;font-size:14px}
+.cp-tabs,.cp-workspace,.cp-split{display:grid;gap:14px;align-items:start;grid-template-columns:repeat(2,minmax(0,1fr))}
+.cp-workspace{grid-template-columns:minmax(340px,2fr) minmax(0,3fr)}
+.cp-tabs{grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;align-items:stretch}
+.cp-tabs button{display:flex;gap:8px;align-items:center;text-align:left;font-size:13px;min-height:48px}
+.cp-tabs button span{color:var(--blue);font:700 13px var(--mono)}
+.cp-tabs button[aria-pressed=true]{background:#e9eeff;border-color:#9aacee;color:#2148c4}
+.cp-box{padding:20px;border:1px solid var(--edge);border-radius:13px;background:white;min-width:0}
+.cp-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cp-row+.cp-row,.cp-module .cp-row{margin-top:12px}
+.cp-row h3{margin-right:auto}
+.cp-row span,.cp-row label,.cp-model{font-size:13px;color:var(--muted)}
+.cp-module{border-top:1px solid var(--edge);margin-top:12px;padding-top:16px}
+.cp-module .cp-split{gap:clamp(20px,6vw,85px)}
+.cp-adder{display:grid;gap:8px}
+.cp-adder label{display:flex;gap:10px;align-items:center;font:600 14px var(--mono)}
+.cp-adder label b{color:var(--blue);min-width:4ch}
+.cp-adder select{width:93px}
+.cp-lab select[data-wire]:has(option:checked[value=""]){background:#edf3ff;border-color:#98acf2;color:#2246b3}
+.cp-table{overflow-x:auto;max-width:100%;margin-top:6px}
+.cp-table table{width:100%;font-size:13px;font-family:var(--mono);white-space:nowrap}
+.cp-table :is(td,th){padding:5px 8px;text-align:center}
+.cp-table th{font-size:12px;background:#f5f7fd}
+.cp-table .cp-accent{background:#dcf7ef;color:#066651;font-weight:700}
+.cp-table select{font:600 13px var(--mono);min-width:6ch;padding:6px}
+.cp-feedback{font-size:13px;overflow-wrap:anywhere;color:var(--muted)}
+.cp-feedback:not(:empty),.cp-sample{margin:10px 0 0;padding:10px;background:var(--bg);border-radius:8px}
+.cp-feedback.cp-ok{background:#ebf9f5;color:#086957}
+.cp-feedback.cp-err{background:#fff1ea;color:#993700}
+.cp-model strong{font:700 16px var(--mono);letter-spacing:.06em;border-radius:6px;background:#213554;color:white;padding:4px 10px}
+.cp-model small{color:#993700}
+.cp-editor textarea{display:block;background:#f7f9fe;resize:vertical;margin:12px 0;width:100%;min-height:190px;height:355px;font:15px/1.55 var(--mono);tab-size:2;color:#182c50;border-color:#ccd7ed;white-space:pre;overflow:auto}
+.cp-manual,.cp-detail{margin-top:10px}
+.cp-display{border-radius:11px;background:#192b46;color:white;padding:18px;margin:14px 0 6px;font-variant-numeric:tabular-nums}
+.cp-phases,.cp-regs{display:grid;text-align:center;gap:5px;align-items:stretch}
+.cp-phases{grid-template-columns:repeat(4,1fr);font:700 12px var(--mono);color:#afc4e3}
+.cp-phases span{padding:5px;background:#263d61;border-radius:5px}
+.cp-phases .cp-next{background:#80f0cd;color:#102d2f}
+.cp-regs{grid-template-columns:1fr 1.45fr 1.45fr .75fr .75fr;margin-top:16px}
+.cp-regs div{display:grid;gap:4px}
+.cp-display :is(span,small){white-space:nowrap}
+.cp-regs span,.cp-display small{font-size:12px;line-height:1.5;color:#b6c9e8}
+.cp-regs strong{font:650 23px var(--mono)}
+.cp-bus{display:grid;grid-template-columns:1fr 1.4fr 1fr;align-items:center;text-align:center;gap:9%;color:#adc4e2;font:600 14px var(--mono);margin:14px 0 10px}
+.cp-bus span,.cp-bus div{padding:8px 2px;background:#243a5a;position:relative;border:1px solid #536c94;border-radius:6px}
+.cp-bus b{display:block;font-size:16px}
+.cp-bus div:before,.cp-bus div:after{content:"";position:absolute;top:calc(50% - 4px);width:28%;height:9px;background:currentColor;clip-path:polygon(0 40%,80% 40%,80% 0,100% 50%,80% 100%,80% 60%,0 60%)}
+.cp-bus div:before{right:100%}.cp-bus div:after{left:100%}
+.cp-driven{color:#80f0cd}
+.cp-driven span,.cp-driven div{border-color:#52c9b4}
+.cp-note{font-size:13px;text-align:center;color:#d4e5ff;overflow-wrap:anywhere}
+.cp-lab .cp-ctrl{font-size:13px;color:#2450c4}
+.cp-outputs{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:#f3f6fc;border-radius:10px;padding:12px;margin-top:12px}
+.cp-outputs b{font:700 14px var(--mono)}
+.cp-outputs [data-ui=out]{font:650 16px/1.6 var(--mono);color:#036f62;word-spacing:.13em}
+.cp-memory .cp-split{margin-top:16px}
+.cp-memory .cp-table td{padding-block:4px}
+.cp-memory input{vertical-align:middle}
+@media(max-width:1000px){
+ .cp-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .cp-workspace{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr)}
+ .cp-box{padding:15px}
+ .cp-regs small{font-size:10px}
+}
+@media(max-width:800px){
+ .cp-workspace,.cp-split{grid-template-columns:minmax(0,1fr)}
+ .cp-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .cp-lab .cp-tabs button{font-size:12px;gap:5px;padding:7px;min-height:43px}
+ .cp-tabs button:last-child{grid-column:span 2}
+ .cp-editor textarea{height:275px;font-size:16px}
+ .cp-display{padding:12px 8px}
+ .cp-regs strong{font-size:19px}
+ .cp-bus{font-size:12px}
+ .cp-phases{font-size:11px}
+ .cp-lab :is(button,select){padding:9px;font-size:13px}
+ .cp-table :is(td,th){padding-inline:5px;font-size:12px}
+ .cp-table select{padding:6px}
+ .cp-lab .cp-module .cp-split{gap:15px}
+}
+@media(max-width:370px){
+ .cp-box{padding:10px}
+ .cp-lab .cp-regs small{font-size:9px}
+ .cp-bus{gap:6%}
+ .cp-bus div:before,.cp-bus div:after{width:16%}
+ .cp-phases span{padding:4px 2px}
+ .cp-row{gap:5px}
+}
+.cp-signal{margin:16px 0;padding:12px;background:#f5f8ff;border-radius:10px;align-items:center}
+.cp-signal svg{display:block;width:100%;font:650 14px var(--mono)}
+.cp-signal button[aria-pressed=true]{background:#e1f7f0;color:#065c4e;border-color:#6eb8aa}
+.cp-current td{background:#edf2ff;box-shadow:inset 0 1px #90a7ec,inset 0 -1px #90a7ec}
+.cp-lab code{overflow-wrap:anywhere}
+.cp-signal .cp-row button{font-family:var(--mono)}
